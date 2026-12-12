@@ -86,8 +86,9 @@ fi
 cd "$SRC_DIR"
 
 log "Configuring"
-cmake -B build -S . -GNinja \
+cmake -B build -S . -GNinja -Wno-dev \
   -DCMAKE_BUILD_TYPE=Release \
+  -DWITH_CLIENT_SDL=OFF \
   -DWITH_WEBVIEW=ON \
   -DWITH_AAD=ON \
   -DWITH_CJSON=ON \
