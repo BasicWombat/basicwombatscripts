@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build and install FreeRDP from source with Entra ID (AAD) WebView sign-in.
+# Build and install FreeRDP from source with Entra ID (AAD) sign-in:
+# xfreerdp (X11) plus sdl-freerdp (SDL client with the WebView login popup).
 # Pinned to FreeRDP 3.25.0 by default. Supports Ubuntu/Debian, Arch/CachyOS, Fedora.
 #
 # Usage:
@@ -36,6 +37,12 @@ install_deps_ubuntu() {
     libusb-1.0-0-dev libpcsclite-dev \
     libcjson-dev libwebkit2gtk-4.1-dev \
     libsystemd-dev libfuse3-dev libkrb5-dev libv4l-dev
+  # SDL client (WebView sign-in popup): SDL3 where the distro has it, else SDL2
+  if apt-cache show libsdl3-ttf-dev >/dev/null 2>&1; then
+    sudo apt install -y libsdl3-dev libsdl3-ttf-dev
+  else
+    sudo apt install -y libsdl2-dev libsdl2-ttf-dev
+  fi
 }
 
 install_deps_arch() {
@@ -50,6 +57,8 @@ install_deps_arch() {
     libusb pcsclite \
     cjson webkit2gtk-4.1 \
     systemd-libs fuse3 krb5 v4l-utils
+  # SDL client (WebView sign-in popup)
+  sudo pacman -S --needed --noconfirm sdl3 sdl3_ttf
 }
 
 install_deps_fedora() {
@@ -64,6 +73,12 @@ install_deps_fedora() {
     libusb1-devel pcsc-lite-devel \
     cjson-devel webkit2gtk4.1-devel \
     systemd-devel fuse3-devel krb5-devel libv4l-devel
+  # SDL client (WebView sign-in popup): SDL3 where the distro has it, else SDL2
+  if dnf -q info SDL3_ttf-devel >/dev/null 2>&1; then
+    sudo dnf install -y SDL3-devel SDL3_ttf-devel
+  else
+    sudo dnf install -y SDL2-devel SDL2_ttf-devel
+  fi
 }
 
 log "Installing dependencies for ${PRETTY_NAME:-$ID}"
@@ -85,10 +100,20 @@ else
 fi
 cd "$SRC_DIR"
 
+# Build exactly one SDL client: SDL3 if its dev files are present, otherwise SDL2.
+if pkg-config --exists sdl3 && pkg-config --exists sdl3-ttf; then
+  SDL_FLAGS=(-DWITH_CLIENT_SDL3=ON -DWITH_CLIENT_SDL2=OFF)
+  echo "SDL client: SDL3"
+else
+  SDL_FLAGS=(-DWITH_CLIENT_SDL3=OFF -DWITH_CLIENT_SDL2=ON)
+  echo "SDL client: SDL2"
+fi
+
 log "Configuring"
+rm -rf build   # start clean so settings from an earlier failed run can't linger
 cmake -B build -S . -GNinja -Wno-dev \
   -DCMAKE_BUILD_TYPE=Release \
-  -DWITH_CLIENT_SDL=OFF \
+  -DWITH_CLIENT_SDL=ON "${SDL_FLAGS[@]}" \
   -DWITH_WEBVIEW=ON \
   -DWITH_AAD=ON \
   -DWITH_CJSON=ON \
@@ -111,11 +136,23 @@ if ! command -v xfreerdp >/dev/null; then
 fi
 echo "Installed: $(command -v xfreerdp)"
 xfreerdp /version || true
-if xfreerdp /buildconfig 2>/dev/null | grep -qi 'WITH_WEBVIEW=ON'; then
-  echo "WebView (AAD sign-in) support: enabled"
+if xfreerdp /buildconfig 2>/dev/null | grep -qi 'WITH_AAD=ON'; then
+  echo "Entra ID (/sec:aad) support: enabled"
 else
-  xfreerdp /buildconfig 2>/dev/null | grep -i webview || true
-  echo "Warning: could not confirm WITH_WEBVIEW=ON in the build config." >&2
+  echo "Warning: could not confirm WITH_AAD=ON in the build config." >&2
+fi
+
+if command -v sdl-freerdp >/dev/null; then
+  echo "Installed: $(command -v sdl-freerdp)"
+  if sdl-freerdp /buildconfig 2>/dev/null | grep -qi 'WITH_WEBVIEW=ON'; then
+    echo "WebView sign-in popup: enabled (use sdl-freerdp)"
+  else
+    echo "Warning: could not confirm WITH_WEBVIEW=ON for sdl-freerdp." >&2
+  fi
+else
+  echo "Warning: sdl-freerdp was not installed; only xfreerdp is available." >&2
 fi
 
 log "Done. FreeRDP $FREERDP_VERSION is installed."
+echo "Popup sign-in:   sdl-freerdp /sec:aad /u:you@example.com /v:HOST"
+echo "Paste-URL login: xfreerdp   /sec:aad /u:you@example.com /v:HOST"
